@@ -80,8 +80,49 @@ describe('api cache worker', () => {
 
   it('assigns TTLs only to public read routes', () => {
     expect(ttlFor('/v1/teams/form', new URLSearchParams())).toBe(3600);
-    expect(ttlFor('/v1/leagues/abc/current', new URLSearchParams())).toBe(60);
+    expect(ttlFor('/v1/leagues/abc/current', new URLSearchParams())).toBe(300);
     expect(ttlFor('/v1/leagues/abc/current', new URLSearchParams('pseudo=x'))).toBeNull();
     expect(ttlFor('/v1/predictions', new URLSearchParams())).toBeNull();
+  });
+
+  it('shares team form across data centres through KV', async () => {
+    const kv = new Map<string, string>();
+    const formKv = {
+      get: async (k: string) => kv.get(k) ?? null,
+      put: async (k: string, v: string) => void kv.set(k, v),
+    };
+    const a = harness();
+    await handle(get('/v1/teams/form?league=L1&name=OM'), { ...a.deps, formKv });
+    await a.settle();
+    const b = harness(); // another data centre: empty edge cache, same KV
+    const res = await handle(get('/v1/teams/form?name=OM&league=L1'), { ...b.deps, formKv });
+    expect(res.headers.get('x-edge-cache')).toBe('KV');
+    expect(await res.json()).toEqual({ ok: true });
+    expect(b.origin).toHaveLength(0);
+  });
+
+  const view = (body: string) => new Request(get('/v1/page-view'), { method: 'POST', body });
+
+  it('inserts page views through the REST API, not the Edge Function', async () => {
+    const h = harness();
+    let sent: Request | undefined;
+    h.deps.fetchOrigin = async (r) => {
+      sent = r;
+      return new Response(null, { status: 201 });
+    };
+    const res = await handle(view('{"project":" dnp ","view":""}'), { ...h.deps, supabaseKey: 'sb_secret_x' });
+    expect(res.status).toBe(200);
+    expect(sent?.url).toBe('https://dmytkubjxwwwkroutvdu.supabase.co/rest/v1/page_views');
+    expect(sent?.headers.get('apikey')).toBe('sb_secret_x');
+    expect(sent?.headers.get('authorization')).toBeNull();
+    expect(await sent?.json()).toEqual({ project: 'dnp', view: null });
+  });
+
+  it('rejects an invalid page view without calling Supabase', async () => {
+    const h = harness();
+    for (const body of ['nope', 'null', '{}', '{"project":""}', '{"project":"a","view":3}']) {
+      expect((await handle(view(body), { ...h.deps, supabaseKey: 'k' })).status).toBe(400);
+    }
+    expect(h.origin).toHaveLength(0);
   });
 });

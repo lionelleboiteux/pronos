@@ -2,6 +2,9 @@
   "name": "pronos-api-cache",
   "main": "index.ts",
   "compatibility_date": "2026-10-01",
+  // No id: wrangler creates the namespace on first deploy.
+  // Page views also need: wrangler secret put SUPABASE_SECRET_KEY
+  "kv_namespaces": [{ "binding": "FORM_KV" }],
   // Serve the API from api.fantasy-coach.fr (zone must be on the same
   // Cloudflare account that deploys this Worker).
   "routes": [{ "pattern": "api.fantasy-coach.fr", "custom_domain": true }]
