@@ -415,6 +415,47 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
 
+  /v1/predictions/batch:
+    post:
+      operationId: submitPredictionsBatch
+      tags: [Predictions]
+      summary: Submit or overwrite a player's predictions for several matches at once
+      description: |
+        Same semantics as `POST /v1/predictions` for each item (upsert on
+        `(player, game)`, kickoff lock decided server-side from
+        `games.starts_at`, same telemetry), but a whole gameweek is one
+        request and spends **one** hit of the per-IP rate limit instead of
+        one per match. The whole request is rejected with `429` when the
+        caller is over the limit, `400` when the body is invalid (1 to 20
+        items), and otherwise returns `200` with one result row per item:
+        a locked or unknown match is reported on its own row and never
+        blocks the others. No email is sent from this call; the
+        consolidated receipt still comes from the `/receipt` route.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PredictionBatchRequest'
+      responses:
+        '200':
+          description: One result per submitted item, in request order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PredictionBatchResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Too many submissions from this address.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
   /v1/leagues/{leagueId}/gameweeks/{gameweekId}/standings:
     get:
       operationId: getGameweekStandings
@@ -1293,6 +1334,63 @@ components:
           minimum: 0
           maximum: 99
 
+    PredictionBatchRequest:
+      type: object
+      required: [league_id, pseudo, predictions]
+      properties:
+        league_id:
+          type: string
+          format: uuid
+        pseudo:
+          type: string
+          minLength: 1
+          maxLength: 60
+        predictions:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: object
+            required: [game_id, predicted_home_score, predicted_away_score]
+            properties:
+              game_id:
+                type: string
+                format: uuid
+              predicted_home_score:
+                type: integer
+                minimum: 0
+                maximum: 99
+              predicted_away_score:
+                type: integer
+                minimum: 0
+                maximum: 99
+    PredictionBatchResponse:
+      type: object
+      required: [league_id, pseudo, saved_count, results]
+      properties:
+        league_id:
+          type: string
+          format: uuid
+        pseudo:
+          type: string
+        saved_count:
+          type: integer
+        results:
+          type: array
+          items:
+            type: object
+            required: [game_id, status]
+            properties:
+              game_id:
+                type: string
+                format: uuid
+              status:
+                type: string
+                enum: [saved, locked, error]
+              error_code:
+                type: string
+              message:
+                type: string
     Prediction:
       type: object
       required:

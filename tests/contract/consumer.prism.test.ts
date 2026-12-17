@@ -60,6 +60,16 @@ const CONSUMER_CASES: ConsumerCase[] = [
       }),
   },
   {
+    operationId: 'submitPredictionsBatch',
+    responseSchema: 'PredictionBatchResponse',
+    call: (c) =>
+      c.submitPredictionsBatch({
+        league_id: LEAGUE_LIGUE_1,
+        pseudo: 'Lio_92',
+        predictions: [{ game_id: GAME_ASM_LOSC, predicted_home_score: 2, predicted_away_score: 1 }],
+      }),
+  },
+  {
     operationId: 'getGameweekStandings',
     responseSchema: 'LeagueGameweekStandingsResponse',
     call: (c) => c.getGameweekStandings({ leagueId: LEAGUE_LIGUE_1, gameweekId: GAMEWEEK_15 }),

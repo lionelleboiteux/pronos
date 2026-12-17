@@ -892,45 +892,63 @@
       globalMessage.className = '';
       globalMessage.textContent = 'Envoi en cours…';
 
-      var results = toSubmit.map(function (row) {
+      toSubmit.forEach(function (row) {
         row.status.className = 'match-status';
         row.status.textContent = '';
-        var payload = {
+      });
+      // One request for the whole gameweek: the API rate-limits per IP, and
+      // one request per match used up the entire minute's budget on its own.
+      // Not `email` here — one consolidated email is sent once below, after
+      // the submission has gone through.
+      var results = apiFetch('/v1/predictions/batch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
           league_id: league.id,
-          game_id: row.game.id,
           pseudo: pseudo,
-          predicted_home_score: parseInt(row.homeInput.value, 10),
-          predicted_away_score: parseInt(row.awayInput.value, 10),
+          predictions: toSubmit.map(function (row) {
+            return {
+              game_id: row.game.id,
+              predicted_home_score: parseInt(row.homeInput.value, 10),
+              predicted_away_score: parseInt(row.awayInput.value, 10),
+            };
+          }),
+        }),
+      }).then(function (res) {
+        var failAll = function (text) {
+          return toSubmit.map(function (row) {
+            row.status.className = 'match-status error';
+            row.status.textContent = text;
+            return false;
+          });
         };
-        // Not `email` here — that would fire one receipt per match. One
-        // consolidated email is sent once below, after every match in
-        // this submission has gone through.
-
-        return apiFetch('/v1/predictions', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
-        }).then(function (res) {
-          if (res.status === 200) {
+        if (res.status !== 200) {
+          return failAll((res.body && res.body.error && res.body.error.message) || 'Erreur lors de l’envoi.');
+        }
+        var byGame = {};
+        (res.body.results || []).forEach(function (r) { byGame[r.game_id] = r; });
+        return toSubmit.map(function (row) {
+          var r = byGame[row.game.id];
+          if (r && r.status === 'saved') {
             row.status.className = 'match-status ok';
             row.status.textContent = '✓ enregistré';
             return true;
           }
           row.status.className = 'match-status error';
-          if (res.status === 409) {
-            row.status.textContent = 'Ce match a déjà commencé.';
-          } else {
-            row.status.textContent = (res.body && res.body.error && res.body.error.message) || 'Erreur lors de l’envoi.';
-          }
+          row.status.textContent = r && r.status === 'locked'
+            ? 'Ce match a déjà commencé.'
+            : (r && r.message) || 'Erreur lors de l’envoi.';
           return false;
-        }).catch(function () {
+        });
+      }).catch(function () {
+        return toSubmit.map(function (row) {
           row.status.className = 'match-status error';
           row.status.textContent = 'Connexion impossible. Réessayez.';
           return false;
         });
       });
 
-      Promise.all(results).then(function (outcomes) {
+      results.then(function (outcomes) {
         var okCount = outcomes.filter(Boolean).length;
         if (okCount > 0) {
           rememberPseudo(pseudo);

@@ -25,6 +25,7 @@ import { handleSyncFixtures } from './syncFixtures.ts';
 import { handleTick } from './tick.ts';
 import { handleSubmitFeedback } from './submitFeedback.ts';
 import { handleRecordPageView } from './recordPageView.ts';
+import { handleSubmitPredictionsBatch, type SubmitBatchRequest } from './submitPredictionsBatch.ts';
 import { SUBMIT_RATE_LIMIT_PER_MINUTE, createRateLimiter, type RateLimiter } from './rateLimit.ts';
 
 /** An ApiResponse plus any header the HTTP layer itself owes (e.g. Allow). */
@@ -183,6 +184,30 @@ const ROUTES: Route[] = [
           },
           { now: () => new Date(), repo: ctx.repo },
         );
+      },
+    },
+  },
+  {
+    pattern: /^\/v1\/predictions\/batch$/,
+    query: [],
+    handlers: {
+      POST: async (req, ctx) => {
+        const sink = createTelemetrySink();
+        const response = await handleSubmitPredictionsBatch(
+          { ...(req.body as object), client_ip: req.client_ip } as SubmitBatchRequest,
+          {
+            now: () => new Date(),
+            repo: ctx.repo,
+            telemetry: sink,
+            // No receipts here either: the consolidated email goes out once
+            // from the /receipt route, as with the per-match endpoint.
+            mailer: { sendReceipt: async () => true },
+            rateLimiter: isAdmin(req, ctx) ? ALWAYS_ALLOW : ctx.rateLimiter,
+            idempotency: { seen: () => false, remember: () => {} },
+          },
+        );
+        await ctx.repo.insertTelemetryEvents(sink.events);
+        return response;
       },
     },
   },

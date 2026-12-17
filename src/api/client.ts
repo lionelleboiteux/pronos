@@ -14,6 +14,7 @@ export type PronosClient = {
   listLeagues(): Promise<unknown>;
   getCurrentGameweek(args: { leagueId: string; pseudo?: string }): Promise<unknown>;
   submitPrediction(args: Record<string, unknown>): Promise<unknown>;
+  submitPredictionsBatch(args: Record<string, unknown>): Promise<unknown>;
   getGameweekStandings(args: {
     leagueId: string;
     gameweekId: string;
@@ -96,6 +97,8 @@ export function createPronosClient(opts: {
       call('GET', `/v1/leagues/${leagueId}/current${query({ pseudo })}`),
 
     submitPrediction: (args) => call('POST', '/v1/predictions', { body: args }),
+
+    submitPredictionsBatch: (args) => call('POST', '/v1/predictions/batch', { body: args }),
 
     getGameweekStandings: ({ leagueId, gameweekId, page, per_page }) =>
       call(
